@@ -36,19 +36,30 @@ pipeline {
       }
     }
 
-    stage('Package') {
-      parallel {
+stage('Package') {
+    parallel {
         stage('Create Jarfile') {
-          steps {
-            container(name: 'maven') {
-              sh 'mvn package -DskipTests'
+            steps {
+                container('maven') {
+                    sh 'mvn package -DskipTests'
+                }
             }
-
-          }
         }
-
-      }
+        stage('OCIImageBnP') {
+            steps {
+                container('kaniko') {
+                    sh '''
+                        /kaniko/executor \
+                          -f $(pwd)/Dockerfile \
+                          -c $(pwd) \
+                          --cache=true \
+                          --destination=docker.io/patrickabiaad/dso-demo:latest
+                    '''
+                }
+            }
+        }
     }
+}
 
     stage('Deploy to Dev') {
       steps {

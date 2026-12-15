@@ -22,19 +22,83 @@ pipeline {
       }
     }
 
-    stage('Test') {
-      parallel {
-        stage('Unit Tests') {
-          steps {
-            container(name: 'maven') {
-              sh 'mvn test'
-            }
+stage('Static Analysis') {
+    parallel {
 
-          }
+        stage('Unit Tests') {
+            steps {
+                container('maven') {
+                    sh 'mvn test'
+                }
+            }
         }
 
-      }
+        stage('SCA') {
+            steps {
+                container('maven') {
+                    catchError(
+                        buildResult: 'SUCCESS',
+                        stageResult: 'FAILURE'
+                    ) {
+                        sh 'mvn -B org.owasp:dependency-check-maven:13.1.0:check'
+                    }
+                }
+            }
+            post {
+                always {
+                    archiveArtifacts(
+                        allowEmptyArchive: true,
+                        artifacts: 'target/dependency-check-report.html',
+                        fingerprint: true
+                    )
+                }
+            }
+        }
+
+        stage('Generate SBOM') {
+            steps {
+                container('maven') {
+                    sh '''
+                        mvn -B \
+                          org.cyclonedx:cyclonedx-maven-plugin:2.7.11:makeAggregateBom \
+                          -DschemaVersion=1.4
+                    '''
+                }
+            }
+            post {
+                success {
+                    dependencyTrackPublisher(
+                        projectName: 'sample-spring-app',
+                        projectVersion: '0.0.1',
+                        artifact: 'target/bom.xml',
+                        autoCreateProjects: true,
+                        synchronous: true
+                    )
+
+                    archiveArtifacts(
+                        allowEmptyArchive: true,
+                        artifacts: 'target/bom.xml',
+                        fingerprint: true,
+                        onlyIfSuccessful: true
+                    )
+                }
+            }
+        }
+
+        stage('OSS License Checker') {
+            steps {
+                container('licensefinder') {
+                    sh '''#!/bin/bash --login
+                        ls -al
+                        rvm use default
+                        gem install license_finder
+                        license_finder
+                    '''
+                }
+            }
+        }
     }
+}
 
 stage('Package') {
     parallel {

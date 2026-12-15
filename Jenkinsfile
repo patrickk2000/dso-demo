@@ -33,27 +33,36 @@ stage('Static Analysis') {
             }
         }
 
-        stage('SCA') {
-            steps {
-                container('maven') {
-                    catchError(
-                        buildResult: 'SUCCESS',
-                        stageResult: 'FAILURE'
-                    ) {
-                        sh 'mvn -B org.owasp:dependency-check-maven:13.1.0:check'
-                    }
-                }
-            }
-            post {
-                always {
-                    archiveArtifacts(
-                        allowEmptyArchive: true,
-                        artifacts: 'target/dependency-check-report.html',
-                        fingerprint: true
+stage('SCA') {
+    steps {
+        container('maven') {
+            catchError(buildResult: 'SUCCESS', stageResult: 'FAILURE') {
+                withCredentials([
+                    string(
+                        credentialsId: 'nvd-api-key',
+                        variable: 'NVD_API_KEY'
                     )
+                ]) {
+                    sh '''
+                        mvn -B \
+                          org.owasp:dependency-check-maven:13.1.0:check \
+                          -DnvdApiKeyEnvironmentVariable=NVD_API_KEY \
+                          -DnvdApiDelay=6000
+                    '''
                 }
             }
         }
+    }
+    post {
+        always {
+            archiveArtifacts(
+                allowEmptyArchive: true,
+                artifacts: 'target/dependency-check-report.html',
+                fingerprint: true
+            )
+        }
+    }
+}
 
         stage('Generate SBOM') {
             steps {
